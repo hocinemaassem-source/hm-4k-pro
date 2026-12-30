@@ -1,4 +1,5 @@
 import { WebGLProcessor } from './webglProcessor';
+import { saveExportedMedia } from '../utils/nativeMedia';
 
 export const IMAGE_EXPORT_SCALES = [
   { id: '1x', label: 'الأصلية (1x)', subtitle: 'نفس أبعاد الصورة' },
@@ -91,18 +92,6 @@ function canvasToBlob(canvas, mimeType, quality) {
   });
 }
 
-function triggerBrowserDownload(blob, fileName) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.rel = 'noopener';
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-}
-
 export async function exportEnhancedImage({
   imgElement,
   adjustments,
@@ -110,7 +99,6 @@ export async function exportEnhancedImage({
   formatId = 'jpeg',
   presetId = 'capcut-4k-glow',
   originalName = 'photo',
-  onSaveBlob,
 }) {
   if (!imgElement || !imgElement.complete || !imgElement.naturalWidth) {
     throw new Error('لا توجد صورة صالحة للتصدير');
@@ -144,11 +132,11 @@ export async function exportEnhancedImage({
     const blob = await canvasToBlob(offscreenCanvas, format.mimeType, format.quality);
     const fileName = buildOutputFileName(originalName, presetId, scaleId, format.ext);
 
-    if (typeof onSaveBlob === 'function') {
-      await onSaveBlob({ blob, fileName, width, height, mimeType: format.mimeType });
-    } else {
-      triggerBrowserDownload(blob, fileName);
-    }
+    const saveResult = await saveExportedMedia({
+      blob,
+      fileName,
+      mimeType: format.mimeType,
+    });
 
     return {
       blob,
@@ -157,6 +145,7 @@ export async function exportEnhancedImage({
       height,
       mimeType: format.mimeType,
       size: blob.size,
+      ...saveResult,
     };
   } finally {
     if (processor) {

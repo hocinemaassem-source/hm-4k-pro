@@ -1,25 +1,83 @@
-import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Cpu, Download, Film, Image as ImageIcon, Loader2, Sparkles, X } from 'lucide-react';
-import { ADJUSTMENT_CONTROLS } from '../presets/presets';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Download,
+  Film,
+  Image as ImageIcon,
+  Loader2,
+  Share2,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { formatAdjustmentValue, formatDuration, formatFileSize } from '../utils/format';
+import { formatDuration, formatFileSize } from '../utils/format';
 import {
   IMAGE_EXPORT_FORMATS,
   IMAGE_EXPORT_SCALES,
   computeTargetDimensions,
   exportEnhancedImage,
 } from '../engine/imageExporter';
+import {
+  VIDEO_EXPORT_RESOLUTIONS,
+  computeVideoExportDimensions,
+  exportEnhancedVideo,
+} from '../engine/videoExporter';
+import { shareExportedMedia } from '../utils/nativeMedia';
 
-export function ExportModal({ isOpen, onClose, mediaType = 'video', mediaMeta, imageElement }) {
+function formatEta(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '';
+  if (seconds < 60) {
+    return `${Math.ceil(seconds)} ثانية متبقية`;
+  }
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.ceil(seconds % 60);
+  return `${mins}د ${secs}ث متبقية`;
+}
+
+export function ExportModal({
+  isOpen,
+  onClose,
+  mediaType = 'video',
+  mediaMeta,
+  videoUrl,
+  imageElement,
+  onExportingChange,
+}) {
   const { activePreset, adjustments, showToast } = useApp();
+
+  // Image export options
   const [scaleId, setScaleId] = useState('2x');
   const [formatId, setFormatId] = useState('jpeg');
+
+  // Video export options
+  const [resolutionId, setResolutionId] = useState('1080p');
+
+  // Shared export lifecycle state
   const [isExporting, setIsExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState(0);
+  const [exportEta, setExportEta] = useState(null);
+  const [exportEngine, setExportEngine] = useState('');
   const [exportError, setExportError] = useState('');
+  const [completedExport, setCompletedExport] = useState(null);
+
+  const abortControllerRef = useRef(null);
+
+  useEffect(() => {
+    onExportingChange?.(isExporting);
+  }, [isExporting, onExportingChange]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setExportError('');
+    setCompletedExport(null);
+    setExportProgress(0);
+    setExportEta(null);
+    setExportEngine('');
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
-    setExportError('');
     const handleKeyDown = (event) => {
       if (event.key === 'Escape' && !isExporting) {
         onClose();
@@ -29,12 +87,25 @@ export function ExportModal({ isOpen, onClose, mediaType = 'video', mediaMeta, i
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, isExporting, onClose]);
 
-  const targetDims = useMemo(() => {
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
+  const targetImageDims = useMemo(() => {
     if (mediaType !== 'image' || !mediaMeta?.width || !mediaMeta?.height) {
       return null;
     }
     return computeTargetDimensions(mediaMeta.width, mediaMeta.height, scaleId);
   }, [mediaMeta, mediaType, scaleId]);
+
+  const targetVideoDims = useMemo(() => {
+    if (mediaType !== 'video' || !mediaMeta?.width || !mediaMeta?.height) {
+      return null;
+    }
+    return computeVideoExportDimensions(mediaMeta.width, mediaMeta.height, resolutionId);
+  }, [mediaMeta, mediaType, resolutionId]);
 
   if (!isOpen) return null;
 
@@ -54,12 +125,74 @@ export function ExportModal({ isOpen, onClose, mediaType = 'video', mediaMeta, i
         presetId: activePreset.id,
         originalName: mediaMeta?.name,
       });
-      showToast(`تم حفظ الصورة (${result.width}×${result.height}) بنجاح`);
-      onClose();
+      setCompletedExport(result);
+      showToast(`تم حفظ الصورة (${result.width}×${result.height}) في ${result.savedPath}`);
     } catch (err) {
       setExportError(err?.message || 'حدث خطأ أثناء تصدير الصورة. يرجى المحاولة مجدداً.');
     } finally {
       setIsExporting(false);
+    }
+  };
+
+  const handleVideoExport = async () => {
+    if (isExporting) return;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setIsExporting(true);
+    setExportError('');
+    setExportProgress(1);
+    setExportEta(null);
+    setExportEngine('');
+    setCompletedExport(null);
+
+    try {
+      const result = await exportEnhancedVideo({
+        videoUrl,
+        mediaMeta,
+        adjustments,
+        resolutionId,
+        presetId: activePreset.id,
+        signal: controller.signal,
+        onProgress: ({ progress, etaSeconds, engine }) => {
+          setExportProgress(progress);
+          setExportEta(etaSeconds);
+          if (engine) setExportEngine(engine);
+        },
+      });
+      setCompletedExport(result);
+      showToast(`تم حفظ الفيديو (${result.width}×${result.height}) في ${result.savedPath}`);
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        showToast('تم إلغاء التصدير وتحرير الذاكرة');
+      } else {
+        setExportError(err?.message || 'تعذّر تصدير الفيديو. يرجى المحاولة بدقة أقل.');
+      }
+    } finally {
+      abortControllerRef.current = null;
+      setIsExporting(false);
+    }
+  };
+
+  const handleCancelExport = () => {
+    abortControllerRef.current?.abort();
+  };
+
+  const handleShare = async () => {
+    if (!completedExport) return;
+    try {
+      const res = await shareExportedMedia({
+        uri: completedExport.uri,
+        blob: completedExport.blob,
+        fileName: completedExport.fileName,
+        mimeType: completedExport.mimeType,
+        title: 'HM 4K Pro',
+      });
+      if (!res.shared) {
+        showToast('تم حفظ الملف بنجاح؛ يمكنك مشاركته من مدير الملفات');
+      }
+    } catch {
+      showToast('تعذّرت المشاركة المباشرة حالياً', 'error');
     }
   };
 
@@ -87,7 +220,7 @@ export function ExportModal({ isOpen, onClose, mediaType = 'video', mediaMeta, i
                 {isImage ? 'تصدير الصورة بجودة فائقة' : 'تصدير الفيديو بجودة عالية'}
               </h2>
               <p className="text-xs text-[var(--hm-text-muted)]">
-                {isImage ? 'معالجة فورية عبر WebGL2 بدون إنترنت' : 'ملخص إعدادات المعالجة المحلية'}
+                معالجة فورية عبر WebGL2 بدون إنترنت
               </p>
             </div>
           </div>
@@ -97,12 +230,13 @@ export function ExportModal({ isOpen, onClose, mediaType = 'video', mediaMeta, i
             disabled={isExporting}
             onClick={onClose}
             aria-label="إغلاق نافذة التصدير"
-            className="flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--hm-border)] text-[var(--hm-text-muted)] transition active:scale-95 hover:text-[var(--hm-text)] disabled:opacity-50"
+            className="flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--hm-border)] text-[var(--hm-text-muted)] transition active:scale-95 hover:text-[var(--hm-text)] disabled:opacity-40"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
+        {/* Media metadata summary */}
         <div className="mb-4 space-y-2 rounded-2xl border border-[var(--hm-border)] bg-[var(--hm-surface-elevated)] p-3.5 text-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[var(--hm-text-muted)]">
@@ -135,15 +269,49 @@ export function ExportModal({ isOpen, onClose, mediaType = 'video', mediaMeta, i
           </div>
         </div>
 
-        {isImage ? (
+        {/* Completed State (Video or Image) with Native Share */}
+        {completedExport ? (
+          <div className="space-y-3">
+            <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-3.5 text-xs">
+              <div className="mb-1.5 flex items-center gap-2 font-bold text-emerald-500">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>تم التصدير والحفظ بنجاح</span>
+              </div>
+              <p dir="ltr" className="truncate font-semibold text-[var(--hm-text)]">
+                {completedExport.savedPath}
+              </p>
+              <p dir="ltr" className="mt-1 text-[11px] text-[var(--hm-text-muted)]">
+                {completedExport.width}×{completedExport.height} • {formatFileSize(completedExport.size)}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleShare}
+                className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-amber-500 to-amber-600 px-4 py-3 text-sm font-bold text-zinc-950 transition active:scale-[0.98]"
+              >
+                <Share2 className="h-4 w-4" />
+                <span>مشاركة</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex min-h-[48px] items-center justify-center rounded-2xl border border-[var(--hm-border)] bg-[var(--hm-surface-elevated)] px-4 py-3 text-sm font-semibold text-[var(--hm-text)] transition active:scale-[0.98]"
+              >
+                إغلاق
+              </button>
+            </div>
+          </div>
+        ) : isImage ? (
           <>
-            {/* Resolution Scale Selector */}
+            {/* Image Resolution Scale Selector */}
             <div className="mb-3">
               <div className="mb-1.5 flex items-center justify-between text-xs">
                 <span className="font-bold text-[var(--hm-text)]">دقة التصدير</span>
-                {targetDims && (
+                {targetImageDims && (
                   <span dir="ltr" className="font-semibold tabular-nums text-amber-600 dark:text-amber-400">
-                    {targetDims.width}×{targetDims.height} px
+                    {targetImageDims.width}×{targetImageDims.height} px
                   </span>
                 )}
               </div>
@@ -173,7 +341,7 @@ export function ExportModal({ isOpen, onClose, mediaType = 'video', mediaMeta, i
               </div>
             </div>
 
-            {/* Format Selector */}
+            {/* Image Format Selector */}
             <div className="mb-4">
               <span className="mb-1.5 block text-xs font-bold text-[var(--hm-text)]">
                 صيغة الملف
@@ -232,34 +400,104 @@ export function ExportModal({ isOpen, onClose, mediaType = 'video', mediaMeta, i
           </>
         ) : (
           <>
-            <div className="mb-4 grid grid-cols-2 gap-1.5 text-[11px]">
-              {ADJUSTMENT_CONTROLS.map((ctrl) => (
-                <div
-                  key={ctrl.key}
-                  className="flex items-center justify-between rounded-xl border border-[var(--hm-border)] bg-[var(--hm-bg)] px-2.5 py-2"
-                >
-                  <span className="text-[var(--hm-text-muted)]">{ctrl.label}</span>
-                  <span dir="ltr" className="font-bold tabular-nums text-[var(--hm-text)]">
-                    {formatAdjustmentValue(ctrl, adjustments[ctrl.key])}
+            {/* Video Resolution Selector */}
+            <div className="mb-4">
+              <div className="mb-1.5 flex items-center justify-between text-xs">
+                <span className="font-bold text-[var(--hm-text)]">دقة تصدير MP4</span>
+                {targetVideoDims && (
+                  <span dir="ltr" className="font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+                    {targetVideoDims.width}×{targetVideoDims.height} px
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {VIDEO_EXPORT_RESOLUTIONS.map((res) => {
+                  const selected = res.id === resolutionId;
+                  return (
+                    <button
+                      key={res.id}
+                      type="button"
+                      disabled={isExporting}
+                      aria-pressed={selected}
+                      onClick={() => setResolutionId(res.id)}
+                      className={`flex min-h-[60px] flex-col items-center justify-center rounded-2xl border px-2 py-2 text-center transition active:scale-[0.98] disabled:opacity-60 ${
+                        selected
+                          ? 'border-amber-500 bg-[var(--hm-gold-soft)] text-amber-700 dark:text-amber-300'
+                          : 'border-[var(--hm-border)] bg-[var(--hm-bg)] text-[var(--hm-text)] hover:border-amber-500/40'
+                      }`}
+                    >
+                      <span className="text-[11px] font-bold leading-snug">{res.label}</span>
+                      <span dir="ltr" className="mt-0.5 text-[10px] text-[var(--hm-text-muted)]">
+                        {res.subtitle}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Real-time Video Export Progress */}
+            {isExporting && (
+              <div className="mb-4 rounded-2xl border border-amber-500/30 bg-[var(--hm-bg)] p-3.5">
+                <div className="mb-2 flex items-center justify-between text-xs">
+                  <span className="font-bold text-[var(--hm-text)]">
+                    {exportEngine === 'mediarecorder'
+                      ? 'جارٍ التصدير (الوضع المتوافق)...'
+                      : 'جارٍ ترميز الفيديو H.264...'}
+                  </span>
+                  <span dir="ltr" className="font-extrabold tabular-nums text-amber-500">
+                    {exportProgress}%
                   </span>
                 </div>
-              ))}
-            </div>
+                <div
+                  role="progressbar"
+                  aria-valuenow={exportProgress}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--hm-border)]"
+                >
+                  <div
+                    style={{ width: `${exportProgress}%` }}
+                    className="h-full rounded-full bg-gradient-to-l from-amber-400 to-amber-600 transition-all duration-150"
+                  />
+                </div>
+                {exportEta !== null && (
+                  <p className="mt-2 text-[11px] text-[var(--hm-text-muted)]">
+                    {formatEta(exportEta)}
+                  </p>
+                )}
+              </div>
+            )}
 
-            <div className="mb-4 flex items-start gap-2.5 rounded-2xl border border-amber-500/30 bg-[var(--hm-gold-soft)] p-3 text-xs leading-relaxed text-amber-800 dark:text-amber-200">
-              <Cpu className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-              <p>
-                محرك تصدير الفيديو الأوفلاين الفعلي (WebGL2 + ترميز 4K محلي) جاهز للربط في المرحلة الثالثة. تم التحقق من إعداداتك الحالية بنجاح.
-              </p>
-            </div>
+            {exportError && (
+              <div
+                role="alert"
+                className="mb-3 flex items-center gap-2 rounded-2xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-500"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{exportError}</span>
+              </div>
+            )}
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-gradient-to-l from-amber-500 to-amber-600 px-4 py-3 text-sm font-bold text-zinc-950 transition active:scale-[0.98]"
-            >
-              حسناً، العودة للمعاينة
-            </button>
+            {isExporting ? (
+              <button
+                type="button"
+                onClick={handleCancelExport}
+                className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm font-bold text-red-500 transition active:scale-[0.98]"
+              >
+                <X className="h-4 w-4" />
+                <span>إلغاء التصدير</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleVideoExport}
+                className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-amber-500 to-amber-600 px-4 py-3 text-sm font-bold text-zinc-950 shadow-lg shadow-amber-500/25 transition active:scale-[0.98]"
+              >
+                <Download className="h-4 w-4" />
+                <span>بدء تصدير الفيديو MP4</span>
+              </button>
+            )}
           </>
         )}
       </div>

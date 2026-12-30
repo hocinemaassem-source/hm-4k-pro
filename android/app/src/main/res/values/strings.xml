@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">HM 4K Pro</string>
+    <string name="title_activity_main">HM 4K Pro</string>
+    <string name="package_name">com.hm4kpro.app</string>
+    <string name="custom_url_scheme">com.hm4kpro.app</string>
+</resources>

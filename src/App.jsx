@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 import { Download } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { TopAppBar } from './components/TopAppBar';
@@ -43,12 +45,14 @@ function MainShell() {
 
   // Export modal state
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
 
   const fileInputRef = useRef(null);
   const videoRef = useRef(null);
   const lastFileRef = useRef(null);
   const activeObjectUrlRef = useRef('');
   const loadRequestIdRef = useRef(0);
+  const lastBackPressRef = useRef(0);
 
   const revokeCurrentUrl = useCallback(() => {
     if (activeObjectUrlRef.current) {
@@ -62,6 +66,42 @@ function MainShell() {
       revokeCurrentUrl();
     };
   }, [revokeCurrentUrl]);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return undefined;
+
+    let active = true;
+    let listenerHandle = null;
+
+    CapacitorApp.addListener('backButton', () => {
+      if (isExportOpen) {
+        if (isExporting) {
+          showToast('يرجى إلغاء التصدير أولاً قبل الإغلاق');
+        } else {
+          setIsExportOpen(false);
+        }
+        return;
+      }
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 2000) {
+        void CapacitorApp.exitApp();
+      } else {
+        lastBackPressRef.current = now;
+        showToast('اضغط مرة أخرى للخروج من التطبيق');
+      }
+    }).then((handle) => {
+      if (!active) {
+        void handle.remove();
+      } else {
+        listenerHandle = handle;
+      }
+    });
+
+    return () => {
+      active = false;
+      void listenerHandle?.remove();
+    };
+  }, [isExportOpen, isExporting, showToast]);
 
   const loadMediaFile = useCallback(
     (file) => {
@@ -340,7 +380,9 @@ function MainShell() {
         onClose={() => setIsExportOpen(false)}
         mediaType={mediaType}
         mediaMeta={mediaMeta}
+        videoUrl={videoUrl}
         imageElement={loadedImage}
+        onExportingChange={setIsExporting}
       />
     </div>
   );

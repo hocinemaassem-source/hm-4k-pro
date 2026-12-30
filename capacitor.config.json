@@ -4,5 +4,19 @@
   "webDir": "dist",
   "android": {
     "backgroundColor": "#09090B"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1800,
+      "launchAutoHide": true,
+      "backgroundColor": "#09090B",
+      "androidSplashResourceName": "splash",
+      "androidScaleType": "CENTER_CROP",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "backgroundColor": "#09090B",
+      "style": "DARK"
+    }
   }
 }

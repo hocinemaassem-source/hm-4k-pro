@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_PRESET_ID, PRESETS, getPresetById } from '../presets/presets';
 import { STORAGE_KEYS, getPreference, setPreference } from '../utils/storage';
+import { hideNativeSplash, syncNativeStatusBar } from '../utils/nativeMedia';
 
 const AppContext = createContext(null);
 
@@ -52,6 +53,7 @@ export function AppProvider({ children }) {
         setActivePresetId(validPreset.id);
         setAdjustments({ ...validPreset.values });
       }
+      void hideNativeSplash();
     }
 
     hydratePreferences();
@@ -75,6 +77,8 @@ export function AppProvider({ children }) {
     if (themeColorMeta) {
       themeColorMeta.setAttribute('content', theme === 'dark' ? '#09090B' : '#FAF8F5');
     }
+
+    void syncNativeStatusBar(theme);
   }, [theme]);
 
   const toggleTheme = useCallback(() => {
