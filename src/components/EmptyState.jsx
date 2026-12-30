@@ -1,10 +1,10 @@
 import { Film, ShieldCheck, Sparkles } from 'lucide-react';
 import { PRESETS } from '../presets/presets';
 
-export function EmptyState({ onPickVideo }) {
+export function EmptyState({ onPickMedia }) {
   return (
     <section
-      aria-label="استيراد فيديو"
+      aria-label="استيراد فيديو أو صورة"
       className="flex flex-1 flex-col items-center justify-center px-4 py-6"
     >
       <div className="w-full max-w-md rounded-3xl border border-[var(--hm-border)] bg-[var(--hm-surface)] p-6 text-center shadow-xl shadow-black/10 dark:shadow-black/40">
@@ -22,19 +22,19 @@ export function EmptyState({ onPickVideo }) {
         </div>
 
         <h2 className="mb-2 text-xl font-bold tracking-tight text-[var(--hm-text)]">
-          ارتقِ بجودة فيديوهاتك إلى 4K
+          ارتقِ بجودة فيديوهاتك وصورك إلى 4K
         </h2>
         <p className="mb-6 text-sm leading-relaxed text-[var(--hm-text-muted)]">
-          اختر فيديو من هاتفك لمعاينة التحسين الفوري قبل وبعد بحدة سينمائية وتوهج ذهبي متوازن بدون إنترنت.
+          اختر فيديو أو صورة من هاتفك لمعاينة التحسين الفوري قبل وبعد بحدة سينمائية وتوهج ذهبي متوازن بدون إنترنت.
         </p>
 
         <button
           type="button"
-          onClick={onPickVideo}
+          onClick={onPickMedia}
           className="flex min-h-[52px] w-full items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-l from-amber-500 to-amber-600 px-5 py-3 text-base font-bold text-zinc-950 shadow-lg shadow-amber-500/25 transition active:scale-[0.98] hover:from-amber-400 hover:to-amber-500"
         >
           <Film className="h-5 w-5 shrink-0" />
-          <span>اختر فيديو من الهاتف</span>
+          <span>اختر فيديو أو صورة من الهاتف</span>
         </button>
 
         <div className="mt-6 border-t border-[var(--hm-border)] pt-4">

@@ -12,10 +12,10 @@ export function ErrorState({ message, onRetry, onPickAnother }) {
         </div>
 
         <h2 className="mb-2 text-lg font-bold text-[var(--hm-text)]">
-          تعذّر فتح الفيديو
+          تعذّر فتح الملف
         </h2>
         <p className="mb-6 text-sm leading-relaxed text-[var(--hm-text-muted)]">
-          {message || 'الملف غير مدعوم أو تالف. يرجى التأكد من اختيار فيديو صالح بصيغة MP4 أو MOV أو WebM.'}
+          {message || 'الملف غير مدعوم أو تالف. يرجى اختيار فيديو (MP4/MOV/WebM) أو صورة (JPG/PNG/WebP).'}
         </p>
 
         <div className="flex flex-col gap-2.5">
@@ -35,7 +35,7 @@ export function ErrorState({ message, onRetry, onPickAnother }) {
             className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-[var(--hm-border)] bg-[var(--hm-surface-elevated)] px-4 py-3 text-sm font-semibold text-[var(--hm-text)] transition active:scale-[0.98]"
           >
             <FolderUp className="h-4 w-4 text-amber-500" />
-            <span>اختيار فيديو آخر</span>
+            <span>اختيار فيديو أو صورة أخرى</span>
           </button>
         </div>
       </div>

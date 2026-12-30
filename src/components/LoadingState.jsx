@@ -1,6 +1,7 @@
 import { Loader2 } from 'lucide-react';
 
-export function LoadingState({ fileName }) {
+export function LoadingState({ fileName, mediaType = 'video' }) {
+  const isImage = mediaType === 'image';
   return (
     <section
       aria-live="polite"
@@ -12,7 +13,7 @@ export function LoadingState({ fileName }) {
           <Loader2 className="h-7 w-7 animate-spin text-amber-500" />
         </div>
         <h2 className="text-base font-bold text-[var(--hm-text)]">
-          جارٍ تحليل الفيديو وتجهيز المعاينة
+          {isImage ? 'جارٍ تحميل الصورة وتجهيز المعاينة' : 'جارٍ تحليل الفيديو وتجهيز المعاينة'}
         </h2>
         {fileName && (
           <p
@@ -23,7 +24,7 @@ export function LoadingState({ fileName }) {
           </p>
         )}
         <p className="mt-3 text-xs text-amber-600 dark:text-amber-400">
-          قراءة الأبعاد والإطارات محلياً على جهازك...
+          {isImage ? 'تجهيز محرك WebGL2 لمعالجة الصورة محلياً...' : 'قراءة الأبعاد والإطارات محلياً على جهازك...'}
         </p>
       </div>
 

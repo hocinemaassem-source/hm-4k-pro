@@ -12,17 +12,30 @@ import { ManualAdjustDrawer } from './components/ManualAdjustDrawer';
 import { ExportModal } from './components/ExportModal';
 import { Toast } from './components/Toast';
 
+function detectMediaType(file) {
+  if (!file) return null;
+  if (file.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp|gif|avif)$/i.test(file.name)) {
+    return 'image';
+  }
+  if (file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv|3gp|avi)$/i.test(file.name)) {
+    return 'video';
+  }
+  return null;
+}
+
 function MainShell() {
   const { showToast } = useApp();
 
   // UI state machine: 'empty' | 'loading' | 'error' | 'populated'
   const [status, setStatus] = useState('empty');
+  const [mediaType, setMediaType] = useState('video');
   const [errorMessage, setErrorMessage] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
-  const [videoMeta, setVideoMeta] = useState(null);
+  const [loadedImage, setLoadedImage] = useState(null);
+  const [mediaMeta, setMediaMeta] = useState(null);
   const [pendingFileName, setPendingFileName] = useState('');
 
-  // Playback state
+  // Video playback state
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -35,6 +48,7 @@ function MainShell() {
   const videoRef = useRef(null);
   const lastFileRef = useRef(null);
   const activeObjectUrlRef = useRef('');
+  const loadRequestIdRef = useRef(0);
 
   const revokeCurrentUrl = useCallback(() => {
     if (activeObjectUrlRef.current) {
@@ -49,9 +63,10 @@ function MainShell() {
     };
   }, [revokeCurrentUrl]);
 
-  const loadVideoFile = useCallback(
+  const loadMediaFile = useCallback(
     (file) => {
       if (!file) return;
+      const requestId = ++loadRequestIdRef.current;
       lastFileRef.current = file;
       setPendingFileName(file.name);
       setErrorMessage('');
@@ -60,19 +75,21 @@ function MainShell() {
       setDuration(0);
       setIsExportOpen(false);
 
-      const isLikelyVideo =
-        file.type.startsWith('video/') ||
-        /\.(mp4|mov|m4v|webm|mkv|3gp|avi)$/i.test(file.name);
+      if (videoRef.current) {
+        videoRef.current.pause();
+      }
 
-      if (!isLikelyVideo || file.size === 0) {
+      const detectedType = detectMediaType(file);
+      if (!detectedType || file.size === 0) {
         revokeCurrentUrl();
         setVideoUrl('');
-        setVideoMeta(null);
+        setLoadedImage(null);
+        setMediaMeta(null);
         setStatus('error');
         setErrorMessage(
           file.size === 0
-            ? 'الملف المختار فارغ ولا يحتوي على بيانات فيديو.'
-            : 'هذا الملف ليس فيديو مدعوماً. يرجى اختيار ملف بصيغة MP4 أو MOV أو WebM.'
+            ? 'الملف المختار فارغ ولا يحتوي على بيانات صالحة.'
+            : 'هذا الملف غير مدعوم. يرجى اختيار فيديو (MP4/MOV/WebM) أو صورة (JPG/PNG/WebP).'
         );
         return;
       }
@@ -80,8 +97,46 @@ function MainShell() {
       revokeCurrentUrl();
       const nextUrl = URL.createObjectURL(file);
       activeObjectUrlRef.current = nextUrl;
+      setMediaType(detectedType);
       setStatus('loading');
-      setVideoMeta({
+
+      if (detectedType === 'image') {
+        setVideoUrl('');
+        setLoadedImage(null);
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => {
+          if (loadRequestIdRef.current !== requestId) return;
+          if (!img.naturalWidth || !img.naturalHeight) {
+            setStatus('error');
+            setErrorMessage('تعذّر قراءة أبعاد الصورة. قد يكون الملف تالفاً.');
+            return;
+          }
+          setLoadedImage(img);
+          setMediaMeta({
+            name: file.name,
+            size: file.size,
+            type: file.type,
+            width: img.naturalWidth,
+            height: img.naturalHeight,
+            duration: 0,
+          });
+          setStatus('populated');
+          showToast('تم تحميل الصورة وجاهزة للمعاينة الفورية');
+        };
+        img.onerror = () => {
+          if (loadRequestIdRef.current !== requestId) return;
+          setLoadedImage(null);
+          setStatus('error');
+          setErrorMessage('تعذّر فتح الصورة. يرجى التحقق من سلامة الملف أو اختيار صورة أخرى.');
+        };
+        img.src = nextUrl;
+        return;
+      }
+
+      // Video path
+      setLoadedImage(null);
+      setMediaMeta({
         name: file.name,
         size: file.size,
         type: file.type,
@@ -91,10 +146,10 @@ function MainShell() {
       });
       setVideoUrl(nextUrl);
     },
-    [revokeCurrentUrl]
+    [revokeCurrentUrl, showToast]
   );
 
-  const handlePickVideo = useCallback(() => {
+  const handlePickMedia = useCallback(() => {
     fileInputRef.current?.click();
   }, []);
 
@@ -103,23 +158,23 @@ function MainShell() {
       const file = event.target.files?.[0];
       event.target.value = '';
       if (file) {
-        loadVideoFile(file);
+        loadMediaFile(file);
       }
     },
-    [loadVideoFile]
+    [loadMediaFile]
   );
 
   const handleRetry = useCallback(() => {
     if (lastFileRef.current) {
-      loadVideoFile(lastFileRef.current);
+      loadMediaFile(lastFileRef.current);
     } else {
-      handlePickVideo();
+      handlePickMedia();
     }
-  }, [handlePickVideo, loadVideoFile]);
+  }, [handlePickMedia, loadMediaFile]);
 
   const handleVideoLoadedData = useCallback(() => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || mediaType !== 'video') return;
 
     if (!video.videoWidth || !video.videoHeight) {
       setStatus('error');
@@ -130,7 +185,7 @@ function MainShell() {
     const nextDuration = Number.isFinite(video.duration) ? video.duration : 0;
     setDuration(nextDuration);
     setCurrentTime(video.currentTime || 0);
-    setVideoMeta((prev) => ({
+    setMediaMeta((prev) => ({
       ...(prev || {}),
       width: video.videoWidth,
       height: video.videoHeight,
@@ -138,20 +193,20 @@ function MainShell() {
     }));
     setStatus('populated');
     showToast('تم تحميل الفيديو وجاهز للمعاينة الفورية');
-  }, [showToast]);
+  }, [mediaType, showToast]);
 
   const handleVideoError = useCallback(() => {
-    if (!activeObjectUrlRef.current) return;
+    if (mediaType !== 'video' || !activeObjectUrlRef.current) return;
     setIsPlaying(false);
     setStatus('error');
     setErrorMessage(
-      'تعذّر فك ترميز الفيديو. يرجى التحقق من سلامة الملف أو تجربة فيديو آخر.'
+      'تعذّر فك ترميز الفيديو. يرجى التحقق من سلامة الملف أو تجربة ملف آخر.'
     );
-  }, []);
+  }, [mediaType]);
 
   const handleTogglePlay = useCallback(async () => {
     const video = videoRef.current;
-    if (!video || status !== 'populated') return;
+    if (!video || status !== 'populated' || mediaType !== 'video') return;
 
     if (video.paused || video.ended) {
       try {
@@ -164,7 +219,7 @@ function MainShell() {
       video.pause();
       setIsPlaying(false);
     }
-  }, [status]);
+  }, [mediaType, status]);
 
   const handleToggleMute = useCallback(() => {
     setIsMuted((prev) => {
@@ -185,14 +240,14 @@ function MainShell() {
 
   return (
     <div className="flex min-h-[100dvh] w-full flex-col bg-[var(--hm-bg)] text-[var(--hm-text)]">
-      <TopAppBar hasVideo={status === 'populated'} onPickVideo={handlePickVideo} />
+      <TopAppBar hasMedia={status === 'populated'} onPickMedia={handlePickMedia} />
       <Toast />
 
-      {/* Hidden native file input */}
+      {/* Unified native media file input (Video + Image) */}
       <input
         ref={fileInputRef}
         type="file"
-        accept="video/*"
+        accept="video/*,image/*"
         onChange={handleFileChange}
         className="hidden"
         aria-hidden="true"
@@ -208,7 +263,7 @@ function MainShell() {
         preload="auto"
         onLoadedData={handleVideoLoadedData}
         onTimeUpdate={() => {
-          if (videoRef.current) {
+          if (videoRef.current && mediaType === 'video') {
             setCurrentTime(videoRef.current.currentTime);
           }
         }}
@@ -221,36 +276,42 @@ function MainShell() {
       />
 
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col">
-        {status === 'empty' && <EmptyState onPickVideo={handlePickVideo} />}
+        {status === 'empty' && <EmptyState onPickMedia={handlePickMedia} />}
 
-        {status === 'loading' && <LoadingState fileName={pendingFileName} />}
+        {status === 'loading' && (
+          <LoadingState fileName={pendingFileName} mediaType={mediaType} />
+        )}
 
         {status === 'error' && (
           <ErrorState
             message={errorMessage}
             onRetry={lastFileRef.current ? handleRetry : null}
-            onPickAnother={handlePickVideo}
+            onPickAnother={handlePickMedia}
           />
         )}
 
         {status === 'populated' && (
           <div className="flex flex-1 flex-col gap-3 px-3 pt-3 pb-24">
             <VideoStage
+              mediaType={mediaType}
               videoRef={videoRef}
-              videoMeta={videoMeta}
+              imageElement={loadedImage}
+              mediaMeta={mediaMeta}
               isPlaying={isPlaying}
               onTogglePlay={handleTogglePlay}
             />
 
-            <PlaybackControls
-              isPlaying={isPlaying}
-              isMuted={isMuted}
-              currentTime={currentTime}
-              duration={duration}
-              onTogglePlay={handleTogglePlay}
-              onToggleMute={handleToggleMute}
-              onSeek={handleSeek}
-            />
+            {mediaType === 'video' && (
+              <PlaybackControls
+                isPlaying={isPlaying}
+                isMuted={isMuted}
+                currentTime={currentTime}
+                duration={duration}
+                onTogglePlay={handleTogglePlay}
+                onToggleMute={handleToggleMute}
+                onSeek={handleSeek}
+              />
+            )}
 
             <PresetSelector />
 
@@ -268,7 +329,7 @@ function MainShell() {
               className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-amber-500 to-amber-600 px-5 py-3 text-base font-bold text-zinc-950 shadow-lg shadow-amber-500/25 transition active:scale-[0.98] hover:from-amber-400 hover:to-amber-500"
             >
               <Download className="h-5 w-5 shrink-0" />
-              <span>تصدير الفيديو بجودة عالية</span>
+              <span>تصدير بجودة عالية</span>
             </button>
           </div>
         </footer>
@@ -277,7 +338,9 @@ function MainShell() {
       <ExportModal
         isOpen={isExportOpen}
         onClose={() => setIsExportOpen(false)}
-        videoMeta={videoMeta}
+        mediaType={mediaType}
+        mediaMeta={mediaMeta}
+        imageElement={loadedImage}
       />
     </div>
   );

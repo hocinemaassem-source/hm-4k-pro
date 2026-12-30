@@ -1,7 +1,7 @@
 import { FolderUp, Moon, Sun } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
-export function TopAppBar({ hasVideo, onPickVideo }) {
+export function TopAppBar({ hasMedia, onPickMedia }) {
   const { theme, toggleTheme } = useApp();
 
   return (
@@ -23,18 +23,18 @@ export function TopAppBar({ hasVideo, onPickVideo }) {
               HM 4K Pro
             </h1>
             <p className="truncate text-[11px] font-medium text-amber-600 dark:text-amber-400">
-              محسّن الفيديو الاحترافي
+              محسّن الفيديو والصور الاحترافي
             </p>
           </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {hasVideo && (
+          {hasMedia && (
             <button
               type="button"
-              onClick={onPickVideo}
-              aria-label="اختيار فيديو آخر"
-              title="اختيار فيديو آخر"
+              onClick={onPickMedia}
+              aria-label="اختيار فيديو أو صورة أخرى"
+              title="اختيار فيديو أو صورة أخرى"
               className="flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--hm-border)] bg-[var(--hm-surface)] text-[var(--hm-text)] transition active:scale-95 hover:border-amber-500/50"
             >
               <FolderUp className="h-5 w-5 text-amber-500" />

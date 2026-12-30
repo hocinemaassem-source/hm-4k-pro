@@ -1,113 +1,162 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MoveHorizontal, Play } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-
-function buildPreviewFilter(adjustments) {
-  const contrastPct = Math.max(50, Math.round(100 + adjustments.contrast * 0.9 + adjustments.sharpen * 0.12));
-  const saturatePct = Math.max(40, Math.round(100 + adjustments.vibrance * 1.1));
-  const brightnessPct = Math.round(100 + adjustments.horizontalGlow * 0.08 + adjustments.glowRange * 0.05);
-  return `contrast(${contrastPct}%) saturate(${saturatePct}%) brightness(${brightnessPct}%)`;
-}
+import { WebGLProcessor } from '../engine/webglProcessor';
 
 export function VideoStage({
+  mediaType = 'video',
   videoRef,
-  videoMeta,
+  imageElement,
+  mediaMeta,
   isPlaying,
   onTogglePlay,
-  onRenderFrame,
 }) {
   const { adjustments } = useApp();
   const canvasRef = useRef(null);
   const stageRef = useRef(null);
+  const processorRef = useRef(null);
   const [splitPercent, setSplitPercent] = useState(50);
+  const [resizeTick, setResizeTick] = useState(0);
+  const [engineRetryTick, setEngineRetryTick] = useState(0);
+  const [engineError, setEngineError] = useState('');
   const isDraggingRef = useRef(false);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+
+    let processor = null;
+    try {
+      processor = new WebGLProcessor(canvas, { preserveDrawingBuffer: false });
+      processorRef.current = processor;
+      setEngineError('');
+    } catch {
+      processorRef.current = null;
+      setEngineError('تعذّر تشغيل محرك WebGL2 على هذا الجهاز.');
+    }
+
+    const handleContextLost = (event) => {
+      event.preventDefault();
+      if (processor) {
+        processor.dispose();
+        processor = null;
+      }
+      processorRef.current = null;
+      setEngineError('انقطع سياق معالجة الرسوميات (WebGL2). اضغط لإعادة المحاولة.');
+    };
+
+    const handleContextRestored = () => {
+      setEngineRetryTick((t) => t + 1);
+    };
+
+    canvas.addEventListener('webglcontextlost', handleContextLost);
+    canvas.addEventListener('webglcontextrestored', handleContextRestored);
+
+    return () => {
+      canvas.removeEventListener('webglcontextlost', handleContextLost);
+      canvas.removeEventListener('webglcontextrestored', handleContextRestored);
+      if (processor) {
+        processor.dispose();
+      }
+      if (processorRef.current === processor) {
+        processorRef.current = null;
+      }
+    };
+  }, [engineRetryTick]);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || typeof ResizeObserver === 'undefined') return undefined;
+
+    const observer = new ResizeObserver(() => {
+      setResizeTick((v) => v + 1);
+    });
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, []);
 
   const drawFrame = useCallback(() => {
     const canvas = canvasRef.current;
-    const video = videoRef.current;
-    if (!canvas || !video || video.readyState < 2) return;
+    const processor = processorRef.current;
+    if (!canvas || !processor) return;
 
-    const vw = video.videoWidth || 720;
-    const vh = video.videoHeight || 1280;
-    const maxDim = 960;
-    const scale = Math.min(1, maxDim / Math.max(vw, vh));
-    const targetW = Math.max(2, Math.round(vw * scale));
-    const targetH = Math.max(2, Math.round(vh * scale));
+    let sourceW = 0;
+    let sourceH = 0;
+
+    if (mediaType === 'image') {
+      if (!imageElement || !imageElement.complete) return;
+      sourceW = imageElement.naturalWidth || 0;
+      sourceH = imageElement.naturalHeight || 0;
+    } else {
+      const video = videoRef.current;
+      if (!video || video.readyState < 2) return;
+      sourceW = video.videoWidth || 0;
+      sourceH = video.videoHeight || 0;
+    }
+
+    if (sourceW <= 0 || sourceH <= 0) return;
+
+    const stage = stageRef.current;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const maxTex = Math.min(processor.getMaxTextureSize(), mediaType === 'image' ? 2048 : 1280);
+
+    let targetW = sourceW;
+    let targetH = sourceH;
+    let normalizedSplit = splitPercent / 100;
+
+    if (stage) {
+      const rect = stage.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const mediaAspect = sourceW / sourceH;
+        const stageAspect = rect.width / rect.height;
+        const paintedW = mediaAspect < stageAspect ? rect.height * mediaAspect : rect.width;
+        const paintedH = mediaAspect < stageAspect ? rect.height : rect.width / mediaAspect;
+
+        const desiredW = Math.round(paintedW * dpr);
+        const desiredH = Math.round(paintedH * dpr);
+        const scaleDown = Math.min(1, maxTex / Math.max(desiredW, desiredH));
+        targetW = Math.max(2, Math.round(desiredW * scaleDown));
+        targetH = Math.max(2, Math.round(desiredH * scaleDown));
+
+        const offsetX = (rect.width - paintedW) / 2;
+        const dividerX = (rect.width * splitPercent) / 100;
+        normalizedSplit = Math.max(0, Math.min(1, (dividerX - offsetX) / paintedW));
+      }
+    } else {
+      const scaleDown = Math.min(1, maxTex / Math.max(sourceW, sourceH));
+      targetW = Math.max(2, Math.round(sourceW * scaleDown));
+      targetH = Math.max(2, Math.round(sourceH * scaleDown));
+    }
 
     if (canvas.width !== targetW || canvas.height !== targetH) {
       canvas.width = targetW;
       canvas.height = targetH;
     }
 
-    if (typeof onRenderFrame === 'function') {
-      onRenderFrame({ canvas, video, adjustments, splitPercent });
-      return;
+    const uniforms = {
+      ...adjustments,
+      split: normalizedSplit,
+    };
+
+    if (mediaType === 'image') {
+      processor.renderImage(imageElement, uniforms);
+    } else {
+      processor.renderVideo(videoRef.current, uniforms);
     }
-
-    const ctx = canvas.getContext('2d', { alpha: false });
-    if (!ctx) return;
-
-    // Map stage divider position onto the actual object-contain video rect
-    let splitX = Math.round((targetW * splitPercent) / 100);
-    const stage = stageRef.current;
-    if (stage) {
-      const rect = stage.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        const videoAspect = targetW / targetH;
-        const stageAspect = rect.width / rect.height;
-        const paintedW =
-          videoAspect < stageAspect ? rect.height * videoAspect : rect.width;
-        const offsetX = (rect.width - paintedW) / 2;
-        const dividerX = (rect.width * splitPercent) / 100;
-        const normalizedX = Math.max(0, Math.min(1, (dividerX - offsetX) / paintedW));
-        splitX = Math.round(targetW * normalizedX);
-      }
-    }
-
-    // Draw "Before" (original unprocessed video) on the left side
-    ctx.save();
-    ctx.filter = 'none';
-    ctx.drawImage(video, 0, 0, targetW, targetH);
-    ctx.restore();
-
-    // Draw "After" (enhanced preview) clipped to the right side of the divider
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(splitX, 0, targetW - splitX, targetH);
-    ctx.clip();
-    ctx.filter = buildPreviewFilter(adjustments);
-    ctx.drawImage(video, 0, 0, targetW, targetH);
-
-    // Subtle horizontal golden bloom preview synced to horizontalGlow & glowRange
-    if (adjustments.horizontalGlow > 0 && adjustments.glowRange > 0) {
-      const glowAlpha = Math.min(
-        0.22,
-        (adjustments.horizontalGlow / 100) * (adjustments.glowRange / 100) * 0.24
-      );
-      ctx.filter = 'none';
-      ctx.globalCompositeOperation = 'screen';
-      const grad = ctx.createLinearGradient(splitX, 0, targetW, 0);
-      grad.addColorStop(0, `rgba(245, 158, 11, ${glowAlpha * 0.35})`);
-      grad.addColorStop(0.5, `rgba(251, 191, 36, ${glowAlpha})`);
-      grad.addColorStop(1, `rgba(217, 119, 6, ${glowAlpha * 0.35})`);
-      ctx.fillStyle = grad;
-      ctx.fillRect(splitX, 0, targetW - splitX, targetH);
-    }
-    ctx.restore();
-  }, [adjustments, onRenderFrame, splitPercent, videoRef]);
+  }, [adjustments, engineRetryTick, imageElement, mediaType, resizeTick, splitPercent, videoRef]);
 
   useEffect(() => {
     let frameId = null;
 
     const loop = () => {
       drawFrame();
-      if (isPlaying) {
+      if (mediaType === 'video' && isPlaying) {
         frameId = window.requestAnimationFrame(loop);
       }
     };
 
     drawFrame();
-    if (isPlaying) {
+    if (mediaType === 'video' && isPlaying) {
       frameId = window.requestAnimationFrame(loop);
     }
 
@@ -116,9 +165,10 @@ export function VideoStage({
         window.cancelAnimationFrame(frameId);
       }
     };
-  }, [drawFrame, isPlaying]);
+  }, [drawFrame, isPlaying, mediaType]);
 
   useEffect(() => {
+    if (mediaType !== 'video') return undefined;
     const video = videoRef.current;
     if (!video) return undefined;
 
@@ -132,7 +182,7 @@ export function VideoStage({
       video.removeEventListener('loadeddata', handleRedraw);
       video.removeEventListener('timeupdate', handleRedraw);
     };
-  }, [drawFrame, videoRef]);
+  }, [drawFrame, mediaType, videoRef]);
 
   const updateSplitFromClientX = useCallback((clientX) => {
     const stage = stageRef.current;
@@ -174,18 +224,23 @@ export function VideoStage({
     }
   };
 
+  const isVideo = mediaType === 'video';
+
   return (
-    <section aria-label="معاينة الفيديو قبل وبعد" className="w-full">
+    <section
+      aria-label={isVideo ? 'معاينة الفيديو قبل وبعد' : 'معاينة الصورة قبل وبعد'}
+      className="w-full"
+    >
       <div
         ref={stageRef}
         dir="ltr"
-        onClick={onTogglePlay}
-        className="relative mx-auto flex h-[42dvh] min-h-[260px] max-h-[420px] w-full items-center justify-center overflow-hidden rounded-3xl border border-[var(--hm-border)] bg-black shadow-2xl shadow-black/40 select-none"
+        onClick={isVideo ? onTogglePlay : undefined}
+        className="relative mx-auto flex h-[44dvh] min-h-[260px] max-h-[440px] w-full items-center justify-center overflow-hidden rounded-3xl border border-[var(--hm-border)] bg-black shadow-2xl shadow-black/40 select-none"
       >
         <canvas
           ref={canvasRef}
           className="h-full w-full object-contain"
-          aria-label="لوحة عرض الفيديو المحسّن"
+          aria-label={isVideo ? 'لوحة عرض الفيديو المحسّن' : 'لوحة عرض الصورة المحسّنة'}
         />
 
         {/* Before / After floating labels */}
@@ -204,15 +259,17 @@ export function VideoStage({
           </span>
         </div>
 
-        {/* Video resolution badge */}
-        {videoMeta?.width > 0 && videoMeta?.height > 0 && (
-          <div className="pointer-events-none absolute bottom-3 left-3 rounded-lg bg-black/65 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-zinc-300 backdrop-blur-md">
-            {videoMeta.width}×{videoMeta.height}
+        {/* Media resolution & type badge */}
+        {mediaMeta?.width > 0 && mediaMeta?.height > 0 && (
+          <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-1.5 rounded-lg bg-black/65 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-zinc-300 backdrop-blur-md">
+            <span>{mediaMeta.width}×{mediaMeta.height}</span>
+            <span className="text-amber-400">•</span>
+            <span dir="rtl">{isVideo ? 'فيديو' : 'صورة'}</span>
           </div>
         )}
 
-        {/* Paused status pill when paused */}
-        {!isPlaying && (
+        {/* Paused status pill for video only */}
+        {isVideo && !isPlaying && (
           <div className="pointer-events-none absolute right-3 bottom-3 flex items-center gap-1 rounded-full border border-amber-400/40 bg-black/70 px-2.5 py-1 text-[10px] font-semibold text-amber-300 backdrop-blur-md">
             <Play className="h-3 w-3 fill-amber-300" />
             <span dir="rtl">اضغط للتشغيل</span>
@@ -241,6 +298,24 @@ export function VideoStage({
             <MoveHorizontal className="h-5 w-5" />
           </div>
         </div>
+        {/* WebGL2 error overlay with retry */}
+        {engineError && (
+          <div
+            role="alert"
+            dir="rtl"
+            onClick={(e) => e.stopPropagation()}
+            className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/85 p-5 text-center backdrop-blur-sm"
+          >
+            <p className="text-sm font-semibold text-red-400">{engineError}</p>
+            <button
+              type="button"
+              onClick={() => setEngineRetryTick((t) => t + 1)}
+              className="flex min-h-[44px] items-center justify-center rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-zinc-950 transition active:scale-95"
+            >
+              إعادة المحاولة
+            </button>
+          </div>
+        )}
       </div>
     </section>
   );
