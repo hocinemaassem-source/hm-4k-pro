@@ -13,28 +13,42 @@ export function ManualAdjustDrawer() {
       aria-label="تعديل يدوي لإعدادات التحسين"
       className="overflow-hidden rounded-2xl border border-[var(--hm-border)] bg-[var(--hm-surface)]"
     >
-      <button
-        type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
-        aria-expanded={isOpen}
-        aria-controls="manual-adjust-panel"
-        className="flex min-h-[50px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-start transition active:bg-[var(--hm-surface-elevated)]"
-      >
-        <div className="flex items-center gap-2">
-          <SlidersHorizontal className="h-4 w-4 text-amber-500" />
-          <span className="text-sm font-bold text-[var(--hm-text)]">تعديل يدوي</span>
-          {isCustomAdjusted && (
-            <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-300">
-              معدّل
-            </span>
-          )}
-        </div>
-        <ChevronDown
-          className={`h-4 w-4 text-[var(--hm-text-muted)] transition-transform duration-200 ${
-            isOpen ? 'rotate-180' : ''
-          }`}
-        />
-      </button>
+      <div className="flex items-center justify-between px-3">
+        <button
+          type="button"
+          onClick={() => setIsOpen((prev) => !prev)}
+          aria-expanded={isOpen}
+          aria-controls="manual-adjust-panel"
+          className="flex min-h-[48px] flex-1 items-center justify-between gap-2 py-2 text-start"
+        >
+          <div className="flex items-center gap-2">
+            <SlidersHorizontal className="h-4 w-4 text-amber-500" />
+            <span className="text-sm font-bold text-[var(--hm-text)]">تعديل يدوي</span>
+            {isCustomAdjusted && (
+              <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-300">
+                معدّل
+              </span>
+            )}
+          </div>
+          <ChevronDown
+            className={`h-4 w-4 text-[var(--hm-text-muted)] transition-transform duration-200 ${
+              isOpen ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
+
+        {isCustomAdjusted && (
+          <button
+            type="button"
+            onClick={resetAdjustments}
+            aria-label="إعادة ضبط القيم الافتراضية للفلتر"
+            className="ms-1 flex h-11 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-amber-600 transition active:scale-95 hover:bg-[var(--hm-gold-soft)] dark:text-amber-400"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>إعادة ضبط</span>
+          </button>
+        )}
+      </div>
 
       {isOpen && (
         <div
@@ -80,20 +94,6 @@ export function ManualAdjustDrawer() {
               </div>
             );
           })}
-
-          {isCustomAdjusted && (
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={resetAdjustments}
-                aria-label="إعادة ضبط القيم الافتراضية للفلتر"
-                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-amber-500/35 bg-[var(--hm-gold-soft)] px-3 py-2 text-xs font-bold text-amber-700 transition active:scale-[0.98] dark:text-amber-300"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>إعادة ضبط القيم الافتراضية</span>
-              </button>
-            </div>
-          )}
         </div>
       )}
     </section>
