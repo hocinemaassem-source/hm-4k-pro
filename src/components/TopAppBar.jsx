@@ -1,7 +1,7 @@
-import { FolderUp, Moon, Sun } from 'lucide-react';
+import { Home, Moon, Sun } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
-export function TopAppBar({ hasMedia, onPickMedia }) {
+export function TopAppBar({ hasMedia, onCloseMedia }) {
   const { theme, toggleTheme } = useApp();
 
   return (
@@ -28,16 +28,16 @@ export function TopAppBar({ hasMedia, onPickMedia }) {
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1.5">
           {hasMedia && (
             <button
               type="button"
-              onClick={onPickMedia}
-              aria-label="اختيار فيديو أو صورة أخرى"
-              title="اختيار فيديو أو صورة أخرى"
+              onClick={onCloseMedia}
+              aria-label="العودة للرئيسية"
+              title="العودة للرئيسية"
               className="flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--hm-border)] bg-[var(--hm-surface)] text-[var(--hm-text)] transition active:scale-95 hover:border-amber-500/50"
             >
-              <FolderUp className="h-5 w-5 text-amber-500" />
+              <Home className="h-5 w-5 text-amber-500" />
             </button>
           )}
           <button

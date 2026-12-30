@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
-import { Download } from 'lucide-react';
+import { Download, FolderUp } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { TopAppBar } from './components/TopAppBar';
 import { EmptyState } from './components/EmptyState';
@@ -52,6 +52,7 @@ function MainShell() {
   const lastFileRef = useRef(null);
   const activeObjectUrlRef = useRef('');
   const loadRequestIdRef = useRef(0);
+  const activeVideoRequestIdRef = useRef(0);
   const lastBackPressRef = useRef(0);
 
   const revokeCurrentUrl = useCallback(() => {
@@ -67,6 +68,29 @@ function MainShell() {
     };
   }, [revokeCurrentUrl]);
 
+  const handleCloseMedia = useCallback(() => {
+    if (isExporting) {
+      showToast('يرجى إلغاء التصدير أولاً قبل العودة للرئيسية');
+      return;
+    }
+    loadRequestIdRef.current += 1;
+    activeVideoRequestIdRef.current = 0;
+    if (videoRef.current) {
+      videoRef.current.pause();
+    }
+    revokeCurrentUrl();
+    setVideoUrl('');
+    setLoadedImage(null);
+    setMediaMeta(null);
+    setPendingFileName('');
+    setErrorMessage('');
+    setIsPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+    setIsExportOpen(false);
+    setStatus('empty');
+  }, [isExporting, revokeCurrentUrl, showToast]);
+
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return undefined;
 
@@ -80,6 +104,10 @@ function MainShell() {
         } else {
           setIsExportOpen(false);
         }
+        return;
+      }
+      if (status !== 'empty') {
+        handleCloseMedia();
         return;
       }
       const now = Date.now();
@@ -101,7 +129,7 @@ function MainShell() {
       active = false;
       void listenerHandle?.remove();
     };
-  }, [isExportOpen, isExporting, showToast]);
+  }, [handleCloseMedia, isExportOpen, isExporting, showToast, status]);
 
   const loadMediaFile = useCallback(
     (file) => {
@@ -121,6 +149,7 @@ function MainShell() {
 
       const detectedType = detectMediaType(file);
       if (!detectedType || file.size === 0) {
+        activeVideoRequestIdRef.current = 0;
         revokeCurrentUrl();
         setVideoUrl('');
         setLoadedImage(null);
@@ -141,6 +170,7 @@ function MainShell() {
       setStatus('loading');
 
       if (detectedType === 'image') {
+        activeVideoRequestIdRef.current = 0;
         setVideoUrl('');
         setLoadedImage(null);
         const img = new Image();
@@ -175,6 +205,7 @@ function MainShell() {
       }
 
       // Video path
+      activeVideoRequestIdRef.current = requestId;
       setLoadedImage(null);
       setMediaMeta({
         name: file.name,
@@ -189,14 +220,21 @@ function MainShell() {
     [revokeCurrentUrl, showToast]
   );
 
-  const handlePickMedia = useCallback(() => {
-    fileInputRef.current?.click();
+  const openFilePicker = useCallback((acceptFilter = 'video/*,image/*') => {
+    if (!fileInputRef.current) return;
+    fileInputRef.current.accept = acceptFilter;
+    fileInputRef.current.click();
   }, []);
+
+  const handlePickMedia = useCallback(() => openFilePicker('video/*,image/*'), [openFilePicker]);
+  const handlePickVideoOnly = useCallback(() => openFilePicker('video/*'), [openFilePicker]);
+  const handlePickImageOnly = useCallback(() => openFilePicker('image/*'), [openFilePicker]);
 
   const handleFileChange = useCallback(
     (event) => {
       const file = event.target.files?.[0];
       event.target.value = '';
+      event.target.accept = 'video/*,image/*';
       if (file) {
         loadMediaFile(file);
       }
@@ -214,7 +252,13 @@ function MainShell() {
 
   const handleVideoLoadedData = useCallback(() => {
     const video = videoRef.current;
-    if (!video || mediaType !== 'video') return;
+    if (
+      !video ||
+      mediaType !== 'video' ||
+      activeVideoRequestIdRef.current !== loadRequestIdRef.current
+    ) {
+      return;
+    }
 
     if (!video.videoWidth || !video.videoHeight) {
       setStatus('error');
@@ -236,7 +280,13 @@ function MainShell() {
   }, [mediaType, showToast]);
 
   const handleVideoError = useCallback(() => {
-    if (mediaType !== 'video' || !activeObjectUrlRef.current) return;
+    if (
+      mediaType !== 'video' ||
+      !activeObjectUrlRef.current ||
+      activeVideoRequestIdRef.current !== loadRequestIdRef.current
+    ) {
+      return;
+    }
     setIsPlaying(false);
     setStatus('error');
     setErrorMessage(
@@ -278,9 +328,17 @@ function MainShell() {
     setCurrentTime(time);
   }, []);
 
+  const handleOpenExport = useCallback(() => {
+    if (videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause();
+      setIsPlaying(false);
+    }
+    setIsExportOpen(true);
+  }, []);
+
   return (
     <div className="flex min-h-[100dvh] w-full flex-col bg-[var(--hm-bg)] text-[var(--hm-text)]">
-      <TopAppBar hasMedia={status === 'populated'} onPickMedia={handlePickMedia} />
+      <TopAppBar hasMedia={status !== 'empty'} onCloseMedia={handleCloseMedia} />
       <Toast />
 
       {/* Unified native media file input (Video + Image) */}
@@ -316,7 +374,13 @@ function MainShell() {
       />
 
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col">
-        {status === 'empty' && <EmptyState onPickMedia={handlePickMedia} />}
+        {status === 'empty' && (
+          <EmptyState
+            onPickMedia={handlePickMedia}
+            onPickVideoOnly={handlePickVideoOnly}
+            onPickImageOnly={handlePickImageOnly}
+          />
+        )}
 
         {status === 'loading' && (
           <LoadingState fileName={pendingFileName} mediaType={mediaType} />
@@ -362,11 +426,20 @@ function MainShell() {
 
       {status === 'populated' && (
         <footer className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--hm-border)] bg-[var(--hm-bg)]/95 px-3 pt-2.5 backdrop-blur-md safe-bottom-pad">
-          <div className="mx-auto max-w-md">
+          <div className="mx-auto flex max-w-md items-center gap-2">
             <button
               type="button"
-              onClick={() => setIsExportOpen(true)}
-              className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-amber-500 to-amber-600 px-5 py-3 text-base font-bold text-zinc-950 shadow-lg shadow-amber-500/25 transition active:scale-[0.98] hover:from-amber-400 hover:to-amber-500"
+              onClick={handlePickMedia}
+              aria-label="اختيار ملف آخر"
+              className="flex min-h-[52px] shrink-0 items-center justify-center gap-1.5 rounded-2xl border border-[var(--hm-border)] bg-[var(--hm-surface)] px-3.5 py-3 text-xs font-bold text-[var(--hm-text)] transition active:scale-[0.98] hover:border-amber-500/50"
+            >
+              <FolderUp className="h-4 w-4 text-amber-500" />
+              <span>ملف آخر</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenExport}
+              className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-amber-500 to-amber-600 px-5 py-3 text-base font-bold text-zinc-950 shadow-lg shadow-amber-500/25 transition active:scale-[0.98] hover:from-amber-400 hover:to-amber-500"
             >
               <Download className="h-5 w-5 shrink-0" />
               <span>تصدير بجودة عالية</span>

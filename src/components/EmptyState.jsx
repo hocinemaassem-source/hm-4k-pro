@@ -1,7 +1,7 @@
-import { Film, ShieldCheck, Sparkles } from 'lucide-react';
+import { Film, Image as ImageIcon, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import { PRESETS } from '../presets/presets';
 
-export function EmptyState({ onPickMedia }) {
+export function EmptyState({ onPickMedia, onPickVideoOnly, onPickImageOnly }) {
   return (
     <section
       aria-label="استيراد فيديو أو صورة"
@@ -24,18 +24,39 @@ export function EmptyState({ onPickMedia }) {
         <h2 className="mb-2 text-xl font-bold tracking-tight text-[var(--hm-text)]">
           ارتقِ بجودة فيديوهاتك وصورك إلى 4K
         </h2>
-        <p className="mb-6 text-sm leading-relaxed text-[var(--hm-text-muted)]">
+        <p className="mb-5 text-sm leading-relaxed text-[var(--hm-text-muted)]">
           اختر فيديو أو صورة من هاتفك لمعاينة التحسين الفوري قبل وبعد بحدة سينمائية وتوهج ذهبي متوازن بدون إنترنت.
         </p>
 
-        <button
-          type="button"
-          onClick={onPickMedia}
-          className="flex min-h-[52px] w-full items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-l from-amber-500 to-amber-600 px-5 py-3 text-base font-bold text-zinc-950 shadow-lg shadow-amber-500/25 transition active:scale-[0.98] hover:from-amber-400 hover:to-amber-500"
-        >
-          <Film className="h-5 w-5 shrink-0" />
-          <span>اختر فيديو أو صورة من الهاتف</span>
-        </button>
+        <div className="space-y-2.5">
+          <button
+            type="button"
+            onClick={onPickMedia}
+            className="flex min-h-[52px] w-full items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-l from-amber-500 to-amber-600 px-5 py-3 text-base font-bold text-zinc-950 shadow-lg shadow-amber-500/25 transition active:scale-[0.98] hover:from-amber-400 hover:to-amber-500"
+          >
+            <Upload className="h-5 w-5 shrink-0" />
+            <span>اختر فيديو أو صورة من الهاتف</span>
+          </button>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={onPickVideoOnly}
+              className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-[var(--hm-border)] bg-[var(--hm-surface-elevated)] px-3 py-2.5 text-xs font-bold text-[var(--hm-text)] transition active:scale-[0.98] hover:border-amber-500/50"
+            >
+              <Film className="h-4 w-4 text-amber-500" />
+              <span>فيديو فقط</span>
+            </button>
+            <button
+              type="button"
+              onClick={onPickImageOnly}
+              className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-[var(--hm-border)] bg-[var(--hm-surface-elevated)] px-3 py-2.5 text-xs font-bold text-[var(--hm-text)] transition active:scale-[0.98] hover:border-amber-500/50"
+            >
+              <ImageIcon className="h-4 w-4 text-amber-500" />
+              <span>صورة فقط</span>
+            </button>
+          </div>
+        </div>
 
         <div className="mt-6 border-t border-[var(--hm-border)] pt-4">
           <div className="mb-2.5 flex items-center justify-center gap-1.5 text-xs font-medium text-[var(--hm-text-muted)]">

@@ -54,7 +54,12 @@ export function PlaybackControls({
         type="button"
         onClick={onToggleMute}
         aria-label={isMuted ? 'تشغيل الصوت' : 'كتم الصوت'}
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[var(--hm-text-muted)] transition active:scale-95 hover:text-[var(--hm-text)]"
+        aria-pressed={isMuted}
+        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition active:scale-95 ${
+          isMuted
+            ? 'bg-red-500/15 text-red-500'
+            : 'text-[var(--hm-text-muted)] hover:bg-[var(--hm-surface-elevated)] hover:text-[var(--hm-text)]'
+        }`}
       >
         {isMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
       </button>

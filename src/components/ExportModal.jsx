@@ -208,7 +208,7 @@ export function ExportModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-3xl border border-[var(--hm-border)] bg-[var(--hm-surface)] p-5 shadow-2xl safe-bottom-pad"
+        className="max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-[var(--hm-border)] bg-[var(--hm-surface)] p-5 shadow-2xl safe-bottom-pad"
       >
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2">

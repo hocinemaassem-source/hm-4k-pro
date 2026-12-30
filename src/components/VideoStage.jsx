@@ -194,6 +194,8 @@ export function VideoStage({
     setSplitPercent(clamped);
   }, []);
 
+  const lastDragEndRef = useRef(0);
+
   const handleDividerPointerDown = (event) => {
     event.stopPropagation();
     isDraggingRef.current = true;
@@ -211,7 +213,14 @@ export function VideoStage({
     if (!isDraggingRef.current) return;
     event.stopPropagation();
     isDraggingRef.current = false;
+    lastDragEndRef.current = Date.now();
     event.currentTarget.releasePointerCapture?.(event.pointerId);
+  };
+
+  const handleStageClick = () => {
+    if (!isVideo) return;
+    if (Date.now() - lastDragEndRef.current < 180) return;
+    onTogglePlay?.();
   };
 
   const handleStageKeyDown = (event) => {
@@ -234,7 +243,7 @@ export function VideoStage({
       <div
         ref={stageRef}
         dir="ltr"
-        onClick={isVideo ? onTogglePlay : undefined}
+        onClick={handleStageClick}
         className="relative mx-auto flex h-[44dvh] min-h-[260px] max-h-[440px] w-full items-center justify-center overflow-hidden rounded-3xl border border-[var(--hm-border)] bg-black shadow-2xl shadow-black/40 select-none"
       >
         <canvas
