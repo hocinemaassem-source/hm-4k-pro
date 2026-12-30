@@ -1,0 +1,8 @@
+{
+  "appId": "com.hm4kpro.app",
+  "appName": "HM 4K Pro",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#09090B"
+  }
+}
